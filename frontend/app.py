@@ -33,6 +33,7 @@ pipe = r.pipeline()
 async def update_timer():
     return f"{datetime.now().strftime('%Y-%m-%d %H:%M:%S')} bla"
 
+VLLM_STATUS_URL = f'http://container_vllm_xoo:{os.getenv("VLLM_PORT")}/status'
 BACKEND_URL = f'http://container_backend:{os.getenv("BACKEND_PORT")}/docker'
 IMAGE_URL = f'http://container_image:{os.getenv("IMAGE_PORT")}/generate'
 
@@ -1841,53 +1842,146 @@ def llm_prompt(*params):
     
     try:
         global SELECTED_MODEL_ID
+        global BACKEND_URL
+        global VLLM_STATUS_URL
         print(f' >>> llm_prompt SELECTED_MODEL_ID: {SELECTED_MODEL_ID} ')
         print(f' >>> llm_prompt got params: {params} ')
         logging.info(f'[llm_prompt] >> SELECTED_MODEL_ID: {SELECTED_MODEL_ID} ')
         logging.info(f'[llm_prompt] >> got params: {params} ')
 
-        req_params = PromptComponents(*params)
 
-        DEFAULTS_PROMPT = {
-            "model": "Qwen/Qwen2.5-1.5B-Instruct",
-            "vllmcontainer": "container_vllm_xoo",
-            "port": 1370,
-            "prompt": "Tell a joke",
-            "top_p": 0.95,
-            "temperature": 0.8,
-            "max_tokens": 150
-        }
 
-        response = requests.post(BACKEND_URL, json={
-            "method":"generate",
-            "model":SELECTED_MODEL_ID,
-            "vllmcontainer":getattr(req_params, "vllmcontainer", DEFAULTS_PROMPT["vllmcontainer"]),
-            "port":getattr(req_params, "port", DEFAULTS_PROMPT["port"]),
-            "prompt": getattr(req_params, "prompt", DEFAULTS_PROMPT["prompt"]),
-            "top_p":getattr(req_params, "top_p", DEFAULTS_PROMPT["top_p"]),
-            "temperature":getattr(req_params, "temperature", DEFAULTS_PROMPT["temperature"]),
-            "max_tokens":getattr(req_params, "max_tokens", DEFAULTS_PROMPT["max_tokens"])
-        }, timeout=REQUEST_TIMEOUT)
 
-        if response.status_code == 200:
-            print(f' !?!?!?!? [llm_prompt] got response == 200 building json ... {response} ')
-            logging.info(f'!?!?!?!? [llm_prompt] got response == 200 building json ...  {response} ')
-            res_json = response.json()        
-            print(f' !?!?!?!? [llm_prompt] GOT RES_JSON: llm_prompt SELECTED_MODEL_ID: {res_json} ')
-            logging.info(f'!?!?!?!? [llm_prompt] GOT RES_JSON: {res_json} ')
-            if res_json["result_status"] != 200:
-                print(f' !?!?!?!? [llm_prompt] res_json["result_status"] != 200: {res_json} ')
-                logging.exception(f'[llm_prompt] Response Error: {res_json["result_data"]}')
-                return f'{res_json}'
-            return f'{res_json["result_data"]}'
+
+         response = requests.post(VLLM_STATUS_URL, json={}, timeout=600)
+
+        if response.status_code != 200:
+
+            print(f'[llm_prompt] starting ...')
+            logging.info(f'[llm_prompt] starting ...')
+            vllm_start_response = requests.post(BACKEND_URL, json={
+                "method":"start",
+                "model":"container_vllm_xoo"
+            }, timeout=60)
+
+
+            print(f'[llm_prompt] vllm_start_response: {vllm_start_response} ...')
+            logging.info(f'[llm_prompt] vllm_start_response: {vllm_start_response} ...')
+
+            print(f'[llm_prompt] getting status ... ')
+            logging.info(f'[llm_prompt] getting status ... ')
+            
+            response = requests.post(VLLM_STATUS_URL, json={}, timeout=600)
+
+
+
+
+
+
+
+            if response.status_code == 200:
+
+
+                req_params = PromptComponents(*params)
+
+                DEFAULTS_PROMPT = {
+                    "model": "Qwen/Qwen2.5-1.5B-Instruct",
+                    "vllmcontainer": "container_vllm_xoo",
+                    "port": 1370,
+                    "prompt": "Tell a joke",
+                    "top_p": 0.95,
+                    "temperature": 0.8,
+                    "max_tokens": 150
+                }
+
+                response = requests.post(BACKEND_URL, json={
+                    "method":"generate",
+                    "model":SELECTED_MODEL_ID,
+                    "vllmcontainer":getattr(req_params, "vllmcontainer", DEFAULTS_PROMPT["vllmcontainer"]),
+                    "port":getattr(req_params, "port", DEFAULTS_PROMPT["port"]),
+                    "prompt": getattr(req_params, "prompt", DEFAULTS_PROMPT["prompt"]),
+                    "top_p":getattr(req_params, "top_p", DEFAULTS_PROMPT["top_p"]),
+                    "temperature":getattr(req_params, "temperature", DEFAULTS_PROMPT["temperature"]),
+                    "max_tokens":getattr(req_params, "max_tokens", DEFAULTS_PROMPT["max_tokens"])
+                }, timeout=REQUEST_TIMEOUT)
+
+                if response.status_code == 200:
+                    print(f' !?!?!?!? [llm_prompt] got response == 200 building json ... {response} ')
+                    logging.info(f'!?!?!?!? [llm_prompt] got response == 200 building json ...  {response} ')
+                    res_json = response.json()        
+                    print(f' !?!?!?!? [llm_prompt] GOT RES_JSON: llm_prompt SELECTED_MODEL_ID: {res_json} ')
+                    logging.info(f'!?!?!?!? [llm_prompt] GOT RES_JSON: {res_json} ')
+                    if res_json["result_status"] != 200:
+                        print(f' !?!?!?!? [llm_prompt] res_json["result_status"] != 200: {res_json} ')
+                        logging.exception(f'[llm_prompt] Response Error: {res_json["result_data"]}')
+                        return f'{res_json}'
+                    return f'{res_json["result_data"]}'
+                else:
+                    logging.exception(f'[llm_prompt] Request Error: {response}')
+                    return f'Request Error: {response}'
+
+
+
+
+
+
         else:
-            logging.exception(f'[llm_prompt] Request Error: {response}')
-            return f'Request Error: {response}'
-    
-    except Exception as e:
-        logging.exception(f'Exception occured: {e}', exc_info=True)
-        print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] {e}')
-        return f'{e}'
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+            req_params = PromptComponents(*params)
+
+            DEFAULTS_PROMPT = {
+                "model": "Qwen/Qwen2.5-1.5B-Instruct",
+                "vllmcontainer": "container_vllm_xoo",
+                "port": 1370,
+                "prompt": "Tell a joke",
+                "top_p": 0.95,
+                "temperature": 0.8,
+                "max_tokens": 150
+            }
+
+            response = requests.post(BACKEND_URL, json={
+                "method":"generate",
+                "model":SELECTED_MODEL_ID,
+                "vllmcontainer":getattr(req_params, "vllmcontainer", DEFAULTS_PROMPT["vllmcontainer"]),
+                "port":getattr(req_params, "port", DEFAULTS_PROMPT["port"]),
+                "prompt": getattr(req_params, "prompt", DEFAULTS_PROMPT["prompt"]),
+                "top_p":getattr(req_params, "top_p", DEFAULTS_PROMPT["top_p"]),
+                "temperature":getattr(req_params, "temperature", DEFAULTS_PROMPT["temperature"]),
+                "max_tokens":getattr(req_params, "max_tokens", DEFAULTS_PROMPT["max_tokens"])
+            }, timeout=REQUEST_TIMEOUT)
+
+            if response.status_code == 200:
+                print(f' !?!?!?!? [llm_prompt] got response == 200 building json ... {response} ')
+                logging.info(f'!?!?!?!? [llm_prompt] got response == 200 building json ...  {response} ')
+                res_json = response.json()        
+                print(f' !?!?!?!? [llm_prompt] GOT RES_JSON: llm_prompt SELECTED_MODEL_ID: {res_json} ')
+                logging.info(f'!?!?!?!? [llm_prompt] GOT RES_JSON: {res_json} ')
+                if res_json["result_status"] != 200:
+                    print(f' !?!?!?!? [llm_prompt] res_json["result_status"] != 200: {res_json} ')
+                    logging.exception(f'[llm_prompt] Response Error: {res_json["result_data"]}')
+                    return f'{res_json}'
+                return f'{res_json["result_data"]}'
+            else:
+                logging.exception(f'[llm_prompt] Request Error: {response}')
+                return f'Request Error: {response}'
+        
+        except Exception as e:
+            logging.exception(f'Exception occured: {e}', exc_info=True)
+            print(f'[{datetime.now().strftime("%Y-%m-%d %H:%M:%S")}] {e}')
+            return f'{e}'
     
 
 
@@ -2355,15 +2449,15 @@ def create_app():
 
 
 
-                with gr.Row(visible=True) as row_video_out:
-                    video_output = gr.Video(value=f'{VIDEO_DEFAULT}', label="Video", show_label=False)
+                with gr.Row() as row_video_out:
+                    video_output = gr.Video(value=f'{VIDEO_DEFAULT}', label="Video", show_label=False, visible=False)
                     video_output_path = gr.Textbox(visible=False)
 
 
                 with gr.Row(visible=True) as row_video_prompt:
                     video_input_toggle=gr.Radio(["prompt", "upload"], value="prompt", label="Select input", info="Generate a new image from a prompt or upload an existing one")
-                with gr.Row(visible=True) as row_video_image_out:
-                    video_image_output = gr.Image(value=f'{IMAGE_DEFAULT}', label="Image", show_label=False, type="filepath")
+                with gr.Row() as row_video_image_out:
+                    video_image_output = gr.Image(value=f'{IMAGE_DEFAULT}', label="Image", show_label=False, type="filepath", visible=True)
                     video_image_output_path = gr.Textbox(visible=False)
                 with gr.Row(visible=True) as row_video_input:
                     video_input_prompt = gr.Textbox(placeholder=f'Two dragons fighting in space', value=f'Two dragons fighting in space', label="Text prompt", show_label=True, visible=True, lines=2)
@@ -2491,17 +2585,33 @@ def create_app():
             video_image_output,
             video_image_output_path
         ).then(
+            lambda: gr.update(visible=True), 
+            None, 
+            video_image_output
+        ).then(
             video_input_generate,
             [video_input_toggle,video_input_prompt,video_input_upload,video_image_model,video_image_device,video_image_compute_type],
             [video_image_output,video_image_output_path]
+        ).then(
+            lambda: gr.update(visible=False), 
+            None, 
+            video_image_output
+        ).then(
+            lambda: gr.update(visible=True), 
+            None, 
+            video_output_path
         ).then(
             video_generate,
             [video_image_output_path,video_input_prompt,video_model,video_device,video_compute_type,video_variant,video_decode_chunk_size,video_motion_bucket_id,video_noise_aug_strength,video_fps],
             [video_output,video_output_path]
         ).then(
+            lambda: gr.update(visible=False), 
+            None, 
+            video_output_path
+        ).then(
             lambda: gr.update(visible=True), 
             None, 
-            row_video_out
+            video_output
         )
 
         # aaaa
